@@ -1,0 +1,74 @@
+//@version=5
+indicator("Elliott + Brooks Assistant [Stage 2: Trend Filter]", overlay=true)
+
+// --- НАСТРОЙКИ ---
+emaLength = input.int(20, "Длина EMA", minval=1)
+adxLength = input.int(14, "Длина ADX", minval=1)
+adxThreshold = input.float(25.0, "Порог силы тренда (ADX)", step=0.1)
+
+// --- РАСЧЕТЫ ---
+// EMA
+emaValue = ta.ema(close, emaLength)
+
+// ADX
+// Для расчета ADX нужны +DI и -DI
+diLength = adxLength
+plusDM = ta.change(high) > -ta.change(low) ? math.max(ta.change(high), 0) : 0
+minusDM = ta.change(low) < -ta.change(high) ? math.max(-ta.change(low), 0) : 0
+
+tr = ta.tr(true)
+plusSmooth = ta.rma(plusDM, diLength)
+minusSmooth = ta.rma(minusDM, diLength)
+atr = ta.rma(tr, diLength)
+
+plusDI = plusSmooth / atr * 100
+minusDI = minusSmooth / atr * 100
+dx = math.abs(plusDI - minusDI) / (plusDI + minusDI) * 100
+adxValue = ta.rma(dx, adxLength)
+
+// --- ЛОГИКА ТРЕНДА ---
+trendUp = close > emaValue
+trendDown = close < emaValue
+strongTrend = adxValue >= adxThreshold
+
+bias = "NEUTRAL"
+if trendUp and strongTrend
+    bias := "STRONG UP"
+else if trendDown and strongTrend
+    bias := "STRONG DOWN"
+else if trendUp
+    bias := "WEAK UP"
+else if trendDown
+    bias := "WEAK DOWN"
+
+// --- ВИЗУАЛИЗАЦИЯ ---
+
+// 1. Линия EMA
+emaColor = trendUp ? color.green : color.red
+plot(emaValue, "EMA 20", color=emaColor, linewidth=2)
+
+// 2. Подсветка фона при сильном тренде
+bgcolor(strongTrend and trendUp ? color.new(color.green, 90) : na, title="Strong Uptrend")
+bgcolor(strongTrend and trendDown ? color.new(color.red, 90) : na, title="Strong Downtrend")
+
+// 3. Метки силы тренда (опционально, можно скрыть)
+// plotshape(strongTrend, style=shape.triangleup, location=location.bottom, color=color.blue, size=size.tiny, text="ADX OK")
+
+// --- ИНФО-ПАНЕЛЬ ---
+var table infoTable = table.new(position.top_right, 1, 4, bgcolor=color.black, border_width=1)
+
+if barstate.islast
+    table.cell(infoTable, 0, 0, "Bias Status", text_color=color.white, bgcolor=color.gray)
+    
+    bgColor = bias == "STRONG UP" ? color.green : 
+              bias == "STRONG DOWN" ? color.red : 
+              bias == "WEAK UP" ? color.lime : 
+              bias == "WEAK DOWN" ? color.orange : color.gray
+    
+    table.cell(infoTable, 0, 1, bias, text_color=color.white, bgcolor=bgColor)
+    table.cell(infoTable, 0, 2, "ADX: " + str.tostring(adxValue, "#.##"), text_color=color.white, bgcolor=color.dark_gray)
+    table.cell(infoTable, 0, 3, "Price vs EMA: " + (trendUp ? "ABOVE" : "BELOW"), text_color=color.white, bgcolor=color.dark_gray)
+
+// --- АЛЕРТЫ ---
+alert_condition(strongTrend and trendUp, "Strong Uptrend Start", "Сильный восходящий тренд подтвержден (ADX > 25, Price > EMA)")
+alert_condition(strongTrend and trendDown, "Strong Downtrend Start", "Сильный нисходящий тренд подтвержден (ADX > 25, Price < EMA)")
